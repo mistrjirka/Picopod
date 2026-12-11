@@ -2,7 +2,7 @@
 
 Reviewed 2026-12-11. Board baseline: `e588b934613716780f82f4de96f6f0b789d9fd6f`.
 
-Protocol submodule: [`4198613`](https://github.com/mistrjirka/DTProtocol/tree/41986131edfb7eec70e1ecd75e0b04c6665eb106).
+Protocol submodule: [`be0a4fd`](https://github.com/mistrjirka/DTProtocol/tree/be0a4fd652059445e5a5ff5cf8347287dc403e45).
 
 ## Original audit result
 
