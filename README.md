@@ -1,5 +1,12 @@
 # Picopod Heltec Wireless Stick Lite V3
 
+This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
+BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
+before deployment. The standard app has no automatic duty limit. The bench
+uses a separate sync word, serial control and bounded transmissions. Its
+[hardware results](https://github.com/mistrjirka/DTProtocol/tree/bench/433-hardware-20261211/bench)
+do not certify this app or storage migration.
+
 Headless Picopod node for the Heltec Wireless Stick Lite V3 (ESP32-S3 + SX1262).
 It runs DTProtocol v4 and exposes the same BLE gateway as the watch.
 
@@ -27,7 +34,7 @@ revisions fail visibly rather than hanging forever.
 The Heltec node matches the T-Watch exactly:
 
 ```text
-EU868 channel 0 (868.1 MHz), SF9, BW125, CR 4/7, private sync word
+EU433 channel 2 (433.425 MHz), SF8, BW125, CR 4/7, private sync word
 ```
 
 Default node ID is 12. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted in ESP32 Preferences.

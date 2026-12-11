@@ -25,11 +25,11 @@ constexpr int RADIO_MISO = 11;
 constexpr int RADIO_MOSI = 10;
 constexpr int RADIO_SCK = 9;
 constexpr float RADIO_TCXO_VOLTAGE = 1.8f;
-constexpr uint8_t RADIO_CHANNEL = 0;
-constexpr uint8_t RADIO_SF = 9;
+constexpr uint8_t RADIO_CHANNEL = 2;
+constexpr uint8_t RADIO_SF = 8;
 constexpr float RADIO_BANDWIDTH_KHZ = 125.0f;
 constexpr int8_t RADIO_SQUELCH_DB = 15;
-constexpr int8_t RADIO_POWER_DBM = 13;
+constexpr int8_t RADIO_POWER_DBM = -5;
 constexpr uint8_t RADIO_CODING_RATE = 7;
 constexpr uint16_t RADIO_PREAMBLE = 8;
 
@@ -143,7 +143,7 @@ bool initializeRadio()
         for (uint8_t attempt = 0; attempt < 2; ++attempt)
         {
             lastError = radio.begin(
-                868.100f,
+                433.425f,
                 RADIO_BANDWIDTH_KHZ,
                 RADIO_SF,
                 RADIO_CODING_RATE,
@@ -193,7 +193,7 @@ void setup()
     if (!MAC::initialize(
         radio,
         NODE_ID,
-        MACRegion::EU868,
+        MACRegion::EU433,
         RADIO_CHANNEL,
         RADIO_SF,
         RADIO_BANDWIDTH_KHZ,
@@ -214,7 +214,7 @@ void setup()
     if (!bluetooth->setup())
         Serial.println("BLE initialization failed");
 
-    Serial.printf("DTPK v4 node %u ready on EU868\n", NODE_ID);
+    Serial.printf("DTPK v4 node %u ready on EU433\n", NODE_ID);
 }
 
 void loop()

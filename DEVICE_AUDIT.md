@@ -2,9 +2,9 @@
 
 Reviewed 2026-12-11. Board baseline: `b82bc94fcac9e7ad5f90453418eddf645823a8d3`.
 
-Protocol submodule: [`a50ed8099d8825942b79caa8cf731a47dbf40d26`](https://github.com/mistrjirka/DTProtocol/tree/a50ed8099d8825942b79caa8cf731a47dbf40d26).
+Protocol submodule: [`0cf2481`](https://github.com/mistrjirka/DTProtocol/tree/0cf2481227aae923c935bbe2a8052402a90ea6d6).
 
-## Result
+## Original audit result
 
 The Heltec Wireless Stick Lite V3 target compiles with the durable-state DTP
 integration. No device was flashed.
@@ -38,9 +38,8 @@ pio run -e heltec_wireless_stick_lite_v3
 
 ## Integration profile
 
-The default is node 12 on 868.1 MHz, EU868 channel 0, SF9, BW125, CR4/7 and the
-private sync word. It matches the watch. The RP2040 custom board's 433.425 MHz,
-SF8 profile does not match.
+The default is node 12 on 433.425 MHz, EU433 channel 2, SF8, BW125, CR4/7 and the
+private sync word. This matches the 433 MHz watch and custom RP2040 profiles.
 
 Radio wiring remains SCK9, MISO11, MOSI10, NSS8, RST12, DIO1 14 and BUSY13.
 RadioLib controls the board's RF switch through DIO2 and the TCXO through DIO3.
