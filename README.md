@@ -1,5 +1,12 @@
 # Picopod custom RP2040 node
 
+This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
+BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
+before deployment. The standard app has no automatic duty limit. The bench
+uses a separate sync word, serial control and bounded transmissions. Its
+[hardware results](https://github.com/mistrjirka/DTProtocol/tree/bench/433-hardware-20261211/bench)
+do not certify this app or storage migration.
+
 This target restores the third Picopod hardware variant. Repository history
 shows that it is a **Raspberry Pi Pico / RP2040**, not an ESP8266 or ESP32. The
 Pico module sits on the custom Picopod PCB with an LLCC68/SX126x-compatible LoRa
@@ -19,9 +26,7 @@ radio.
 | Status LED | 25 |
 
 The latest historical target used EU433 channel 2 (`433.425 MHz`), SF8,
-125 kHz bandwidth and coding rate 4/7. Those settings are preserved so the port
-matches the original custom-board network rather than the separate EU868 watch
-and Heltec network.
+125 kHz bandwidth and coding rate 4/7. These match the 433 MHz watch and Heltec profiles.
 
 Every node in one mesh needs a distinct ID in `1..65535`. Set
 `-DPICOPOD_NODE_ID=<id>` in the PlatformIO build flags for additional devices.

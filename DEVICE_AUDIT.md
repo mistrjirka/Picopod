@@ -2,9 +2,9 @@
 
 Reviewed 2026-12-11. Board baseline: `a5b788e654e8b059ff5070df2855ca0377f8f3a4`.
 
-Protocol submodule: [`a50ed8099d8825942b79caa8cf731a47dbf40d26`](https://github.com/mistrjirka/DTProtocol/tree/a50ed8099d8825942b79caa8cf731a47dbf40d26).
+Protocol submodule: [`0cf2481`](https://github.com/mistrjirka/DTProtocol/tree/0cf2481227aae923c935bbe2a8052402a90ea6d6).
 
-## Result
+## Original audit result
 
 The custom RP2040/LLCC68 target compiles with durable protocol state and explicit
 offline provisioning. No device was flashed.
@@ -69,9 +69,7 @@ The historical custom-board settings remain: node 6, LLCC68, 433.425 MHz,
 EU433 channel 2, SF8, BW125, CR4/7 and private sync word. Wiring remains MISO12,
 MOSI11, SCK10, NSS13, DIO1 9, RST14 and BUSY19.
 
-The watch and Heltec use 868.1 MHz and SF9. They cannot exchange frames with this
-board's current profile. Changing the frequency requires checking the actual
-radio module and antenna. This audit did not retune the custom hardware.
+The 433 MHz Heltec and watch profiles match this board.
 
 The board explicitly configures a 200,000 Hz SPI clock. The simulator reference
 uses 2 MHz. The configured transfer rate is therefore ten times slower on this
