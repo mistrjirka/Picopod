@@ -4,12 +4,19 @@
 #include <SPI.h>
 
 #include <DTPK.h>
+#include <DTPKState.h>
 #include <bluetooth.h>
 #include <mac.h>
 
+#ifndef PICOPOD_NODE_ID
+#define PICOPOD_NODE_ID 12
+#endif
+static_assert(PICOPOD_NODE_ID > 0 && PICOPOD_NODE_ID <= UINT16_MAX,
+              "PICOPOD_NODE_ID must be 1..65535");
+
 namespace
 {
-constexpr uint16_t NODE_ID = 12;
+constexpr uint16_t NODE_ID = PICOPOD_NODE_ID;
 constexpr int RADIO_CS = 8;
 constexpr int RADIO_RESET = 12;
 constexpr int RADIO_DIO1 = 14;
@@ -34,21 +41,76 @@ SX1262 radio = new Module(
     RADIO_BUSY,
     radioBus);
 
-uint16_t nextBootSequence()
+constexpr size_t MAX_PROTOCOL_STATE_BYTES = 4096;
+constexpr size_t MAX_PERSISTENT_DESTINATIONS = 816;
+uint32_t persistentWrites = 0;
+
+bool persistProtocolState(const DTPKPersistentState &state)
+{
+    std::vector<uint8_t> bytes;
+    if (state.feasibility.size() > MAX_PERSISTENT_DESTINATIONS ||
+        !encodeDTPKState(state, bytes) ||
+        bytes.size() > MAX_PROTOCOL_STATE_BYTES)
+    {
+        Serial.println("DTPK persistent state exceeds storage capacity or is invalid");
+        return false;
+    }
+    Preferences preferences;
+    if (!preferences.begin("dtpk", false))
+        return false;
+    const bool saved =
+        preferences.putBytes("routing-state", bytes.data(), bytes.size()) == bytes.size();
+    preferences.end();
+    if (saved)
+        ++persistentWrites;
+    return saved;
+}
+
+bool loadProtocolState(DTPKPersistentState &state)
 {
     Preferences preferences;
     if (!preferences.begin("dtpk", false))
     {
-        uint16_t fallback = static_cast<uint16_t>(esp_random());
-        return fallback == 0 ? 1 : fallback;
+        Serial.println("Cannot open persistent DTPK state storage");
+        return false;
     }
-    uint16_t sequence = preferences.getUShort("boot-seq", 0);
-    ++sequence;
-    if (sequence == 0)
-        sequence = 1;
-    preferences.putUShort("boot-seq", sequence);
-    preferences.end();
-    return sequence;
+    const bool hasState = preferences.isKey("routing-state");
+    const size_t size = preferences.getBytesLength("routing-state");
+    if (hasState)
+    {
+        if (size == 0 || size > MAX_PROTOCOL_STATE_BYTES)
+        {
+            preferences.end();
+            Serial.println("Invalid persistent DTPK state size");
+            return false;
+        }
+        std::vector<uint8_t> bytes(size);
+        const bool read = preferences.getBytes("routing-state", bytes.data(), size) == size;
+        preferences.end();
+        if (!read || !decodeDTPKState(bytes.data(), bytes.size(), state))
+        {
+            Serial.println("Persistent DTPK state is corrupt; refusing unsafe recovery");
+            return false;
+        }
+    }
+    else
+    {
+        // The legacy format stored only the boot counter. It has no route
+        // safety history, so first upgrade requires a whole-mesh restart.
+        state.originSequence = preferences.getUShort("boot-seq", 0);
+        state.feasibility.clear();
+        preferences.end();
+        Serial.println("First durable DTPK boot: restart the whole mesh for migration");
+    }
+    state.originSequence = static_cast<uint16_t>(state.originSequence + 1u);
+    if (state.originSequence == 0)
+        state.originSequence = 1;
+    if (!persistProtocolState(state))
+    {
+        Serial.println("Cannot persist DTPK boot state");
+        return false;
+    }
+    return true;
 }
 
 void receivedDTPKPacket(DTPKPacketGeneric *packet, uint16_t size)
@@ -139,7 +201,10 @@ void setup()
         RADIO_POWER_DBM,
         RADIO_CODING_RATE))
         restartAfterFatal("MAC initialization failed");
-    if (!DTPK::initialize(20, nextBootSequence(), false))
+    DTPKPersistentState savedState;
+    if (!loadProtocolState(savedState) ||
+        !DTPK::initialize(20, savedState.originSequence, false,
+                          persistProtocolState, savedState.feasibility))
         restartAfterFatal("DTProtocol initialization failed");
 
     Bluetooth::initialize();
@@ -149,7 +214,7 @@ void setup()
     if (!bluetooth->setup())
         Serial.println("BLE initialization failed");
 
-    Serial.printf("DTPK v3 node %u ready on EU868\n", NODE_ID);
+    Serial.printf("DTPK v4 node %u ready on EU868\n", NODE_ID);
 }
 
 void loop()
@@ -167,7 +232,7 @@ void loop()
         const BluetoothDiagnostics bleDiagnostics =
             Bluetooth::getInstance()->getDiagnostics();
         Serial.printf(
-            "Routes: %u  radio=%s error=%d  BLE=%s MTU=%u drops=%lu/%lu/%lu\n",
+            "Routes: %u  radio=%s error=%d  BLE=%s MTU=%u drops=%lu/%lu/%lu state=%lu/%lu\n",
             static_cast<unsigned>(neighbors.size()),
             mac && mac->isReady() ? "ready" : "fault",
             mac ? mac->getLastRadioError() : INT16_MIN,
@@ -177,7 +242,9 @@ void loop()
             Bluetooth::getInstance()->negotiatedMtu(),
             static_cast<unsigned long>(bleDiagnostics.droppedWrites),
             static_cast<unsigned long>(bleDiagnostics.droppedInboundMessages),
-            static_cast<unsigned long>(bleDiagnostics.droppedControlNotifications));
+            static_cast<unsigned long>(bleDiagnostics.droppedControlNotifications),
+            static_cast<unsigned long>(persistentWrites),
+            static_cast<unsigned long>(DTPK::getInstance()->persistentStateFailures()));
         for (const NeighborRecord &neighbor : neighbors)
         {
             Serial.printf(

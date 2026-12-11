@@ -1,7 +1,7 @@
 # Picopod Heltec Wireless Stick Lite V3
 
 Headless Picopod node for the Heltec Wireless Stick Lite V3 (ESP32-S3 + SX1262).
-It runs DTProtocol v3 and exposes the same BLE gateway as the watch.
+It runs DTProtocol v4 and exposes the same BLE gateway as the watch.
 
 ## Hardware
 
@@ -30,7 +30,10 @@ The Heltec node matches the T-Watch exactly:
 EU868 channel 0 (868.1 MHz), SF9, BW125, CR 4/7, private sync word
 ```
 
-Node ID is 2. The DTPK boot incarnation is persisted in ESP32 Preferences.
+Default node ID is 12. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted in ESP32 Preferences.
+
+Every node in one mesh needs a distinct ID in `1..65535`. Set
+`-DPICOPOD_NODE_ID=<id>` in the PlatformIO build flags for additional devices.
 
 ## Build
 
@@ -41,3 +44,42 @@ pio run -e heltec_wireless_stick_lite_v3
 The serial console at 115200 baud reports routes, radio status, BLE MTU and queue
 drop counters. Fatal startup errors are logged and followed by a controlled
 restart instead of an infinite silent loop.
+
+## Durable protocol state
+
+The firmware stores the local destination generation and the minimum route
+metrics this node has advertised. It restores these safety bounds before
+processing mesh traffic. Live routes are rediscovered after boot.
+
+A boot increments and saves the restored generation. Runtime generation or
+advertised-bound changes are saved before publication. Unchanged snapshots do
+not write. Invalid checksums, failed reads, or failed boot writes stop startup.
+A runtime write failure prevents the corresponding protocol state from being
+published and is counted in diagnostics.
+
+The blob limit is 4096 bytes: a 14-byte header/checksum plus five bytes per
+destination permits 816 remembered destination bounds. The state intentionally
+retains bounds for destinations that disappear. Exceeding capacity rejects the
+write rather than discarding loop-prevention history.
+
+### First upgrade from the old boot-counter firmware
+
+Power off the whole mesh before the first upgrade, update all participating
+nodes, then start the mesh. The old format has no saved route bounds to restore.
+Do not migrate one relay while its neighbors continue to use their old routes.
+The legacy boot counter is preserved and incremented. Erasing saved state or
+restoring an older backup requires the same whole-mesh reset procedure.
+
+The diagnostic storage counters show successful save calls / failed runtime
+protocol save attempts since boot. Successful calls include boot saves and can
+include a no-op save that did not erase flash. The failure counter excludes
+boot/provisioning errors, which are printed before normal diagnostics start.
+These counters do not measure physical erase cycles or message delivery.
+
+ESP32 stores one checksummed `routing-state` blob in the `dtpk` NVS namespace.
+NVS provides the platform storage layer. Actual flash latency and power-cut
+recovery still require a device test. The watch diagnostics label is `NVS`;
+the headless node uses `state`. Both show successful writes/failures.
+
+Build measurements, reviewed source versions and remaining device checks are in
+[DEVICE_AUDIT.md](DEVICE_AUDIT.md).
