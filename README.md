@@ -23,6 +23,9 @@ The latest historical target used EU433 channel 2 (`433.425 MHz`), SF8,
 matches the original custom-board network rather than the separate EU868 watch
 and Heltec network.
 
+Every node in one mesh needs a distinct ID in `1..65535`. Set
+`-DPICOPOD_NODE_ID=<id>` in the PlatformIO build flags for additional devices.
+
 ## Build
 
 ```bash
@@ -32,7 +35,7 @@ pio run -e picopod_rp2040
 The PlatformIO environment pins the RP2040 platform fork at
 `9c167c6b8aac4f4cfa6d55a0c4e5b848795150c0`, which resolves Arduino-Pico 6.0.0
 at `9a0bc35654e9af3eccfb88c54f9cc73f9e153ac6`. RadioLib stays at the
-DTProtocol-tested 6.6.0 release, and the exact DTProtocol v3 revision is a Git
+DTProtocol-tested 6.6.0 release, and the exact DTProtocol v4 revision is a Git
 submodule.
 
 ## Serial console
@@ -47,6 +50,66 @@ reboot
 help
 ```
 
-The firmware persists the DTPK boot incarnation once per boot in emulated EEPROM,
-retries radio initialization, restarts after fatal startup failures and exposes
-radio/heap diagnostics instead of hanging silently.
+The firmware persists DTPK identity and advertised route bounds in emulated EEPROM,
+retries radio initialization and exposes radio/heap diagnostics. Invalid
+routing state keeps the radio in reset and enters serial provisioning mode.
+
+## Durable protocol state
+
+The firmware stores the local destination generation and the minimum route
+metrics this node has advertised. It restores these safety bounds before
+processing mesh traffic. Live routes are rediscovered after boot.
+
+A boot increments and saves the restored generation. Runtime generation or
+advertised-bound changes are saved before publication. Unchanged snapshots do
+not write. Invalid checksums, blank storage, or failed boot writes stop startup.
+A runtime write failure prevents the corresponding protocol state from being
+published and is counted in diagnostics.
+
+The blob limit is 4096 bytes: a 14-byte header/checksum plus five bytes per
+destination permits 816 remembered destination bounds. The state intentionally
+retains bounds for destinations that disappear. Exceeding capacity rejects the
+write rather than discarding loop-prevention history.
+
+### Provisioning and recovery
+
+A blank sector can mean either a new board or power loss during a previous
+flash erase. The firmware does not guess. Blank, legacy-only or corrupt state
+keeps the transceiver in reset before any radio initialization.
+
+1. Power off every node in the routing domain. This discards live routes that
+   depended on the missing history.
+2. Flash the updated firmware on all participating nodes.
+3. Connect this board to its 115200-baud serial console. Keep other nodes off.
+4. Send `provision-state` followed by a newline.
+5. Wait for `Routing state verified. Rebooting.`. Start the remaining nodes only
+   after all nodes that need provisioning have completed it.
+
+The command writes a fresh empty routing history, verifies flash readback and
+reboots. A valid legacy boot counter is retained, then incremented by normal
+boot. The command exists only in offline provisioning mode. It is unavailable
+during normal mesh operation. A failed write leaves the radio offline.
+
+Erasing saved state or restoring an older backup requires the same whole-mesh
+reset procedure. Normal reboots restore the full checksummed state without
+operator action. A power cut during a single-sector update can require manual
+recovery. This storage adapter is fail-closed, not an atomic two-copy journal.
+
+The diagnostic storage counters show successful save calls / failed runtime
+protocol save attempts since boot. Successful calls include boot saves and can
+include a no-op save that did not erase flash. The failure counter excludes
+boot/provisioning errors, which are printed before normal diagnostics start.
+These counters do not measure physical erase cycles or message delivery.
+
+RP2040 uses its reserved 4 KiB EEPROM sector. Each changed committed state
+erases that sector. This adapter has no wear leveling. Flash endurance and
+power-cut recovery have not been measured on the board. Measure the write
+counter under real movement before long unattended use. A torn, blank or corrupt
+record blocks startup and requires the provisioning procedure above.
+
+Serial commands are bounded to 255 bytes. An overlong line is discarded through
+its newline. Processing at most 64 input bytes per loop keeps DTP service
+running during a continuous serial stream.
+
+Build measurements, reviewed source versions and remaining device checks are in
+[DEVICE_AUDIT.md](DEVICE_AUDIT.md).

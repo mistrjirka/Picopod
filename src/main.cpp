@@ -4,9 +4,9 @@
 #include <SPI.h>
 
 #include <DTPK.h>
+#include <DTPKState.h>
 #include <mac.h>
 
-#include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstdio>
@@ -16,6 +16,8 @@
 #ifndef PICOPOD_NODE_ID
 #define PICOPOD_NODE_ID 6
 #endif
+static_assert(PICOPOD_NODE_ID > 0 && PICOPOD_NODE_ID <= UINT16_MAX,
+              "PICOPOD_NODE_ID must be 1..65535");
 
 namespace
 {
@@ -41,7 +43,10 @@ constexpr pin_size_t RADIO_BUSY = 19;
 constexpr pin_size_t STATUS_LED = 25;
 
 constexpr uint32_t BOOT_MAGIC = 0x44545033u; // "DTP3"
-constexpr size_t EEPROM_BYTES = 256;
+constexpr size_t EEPROM_BYTES = 4096;
+constexpr size_t MAX_PERSISTENT_DESTINATIONS = 816;
+uint32_t persistentWrites = 0;
+uint16_t provisioningSequence = 1;
 constexpr size_t SERIAL_LINE_BYTES = 256;
 
 struct BootRecord
@@ -62,39 +67,130 @@ LLCC68 radio = new Module(
 
 char serialLine[SERIAL_LINE_BYTES]{};
 size_t serialLineLength = 0;
+bool discardingSerialLine = false;
 
-uint16_t randomNonzeroSequence()
+bool persistProtocolState(const DTPKPersistentState &state)
 {
-    uint16_t value = static_cast<uint16_t>(rp2040.hwrand32());
-    return value == 0 ? 1 : value;
+    std::vector<uint8_t> bytes;
+    if (state.feasibility.size() > MAX_PERSISTENT_DESTINATIONS ||
+        !encodeDTPKState(state, bytes) || bytes.size() > EEPROM_BYTES)
+    {
+        Serial.println("DTPK persistent state exceeds EEPROM capacity or is invalid");
+        return false;
+    }
+    EEPROM.begin(EEPROM_BYTES);
+    for (size_t index = 0; index < EEPROM_BYTES; ++index)
+        EEPROM.write(index, index < bytes.size() ? bytes[index] : 0xff);
+    const bool saved = EEPROM.commit();
+    const bool closed = EEPROM.end();
+    if (!saved || !closed)
+        return false;
+
+    // Arduino-Pico commit() does not report flash-program errors. Reopen to
+    // read the flash, not the RAM copy used for writing, and verify all bytes.
+    EEPROM.begin(EEPROM_BYTES);
+    bool verified = true;
+    for (size_t index = 0; index < EEPROM_BYTES; ++index)
+    {
+        const uint8_t expected = index < bytes.size() ? bytes[index] : 0xff;
+        if (EEPROM.read(index) != expected)
+            verified = false;
+    }
+    const bool readClosed = EEPROM.end();
+    if (verified && readClosed)
+        ++persistentWrites;
+    return verified && readClosed;
 }
 
-uint16_t nextBootSequence()
+bool loadProtocolState(DTPKPersistentState &state)
 {
     EEPROM.begin(EEPROM_BYTES);
-
-    BootRecord record{};
-    EEPROM.get(0, record);
-    const bool valid =
-        record.magic == BOOT_MAGIC &&
-        record.sequence != 0 &&
-        record.inverse == static_cast<uint16_t>(~record.sequence);
-
-    uint16_t sequence = valid
-                            ? static_cast<uint16_t>(record.sequence + 1u)
-                            : randomNonzeroSequence();
-    if (sequence == 0)
-        sequence = 1;
-
-    BootRecord updated{
-        BOOT_MAGIC,
-        sequence,
-        static_cast<uint16_t>(~sequence)};
-    EEPROM.put(0, updated);
-    if (!EEPROM.commit())
-        Serial.println("Warning: boot sequence could not be persisted");
+    std::vector<uint8_t> bytes(EEPROM_BYTES);
+    for (size_t index = 0; index < bytes.size(); ++index)
+        bytes[index] = EEPROM.read(index);
     EEPROM.end();
-    return sequence;
+
+    if (!decodeDTPKState(bytes.data(), bytes.size(), state))
+    {
+        BootRecord legacy{};
+        memcpy(&legacy, bytes.data(), sizeof(legacy));
+        const bool legacyValid =
+            legacy.magic == BOOT_MAGIC && legacy.sequence != 0 &&
+            legacy.inverse == static_cast<uint16_t>(~legacy.sequence);
+        // A blank sector may be a power cut between erase and programming.
+        // Never interpret it as a new board without explicit provisioning.
+        provisioningSequence = legacyValid ? legacy.sequence : 1;
+        Serial.println("No valid durable DTPK state; radio remains offline");
+        return false;
+    }
+    state.originSequence = static_cast<uint16_t>(state.originSequence + 1u);
+    if (state.originSequence == 0)
+        state.originSequence = 1;
+    if (!persistProtocolState(state))
+    {
+        Serial.println("Cannot persist DTPK boot state");
+        return false;
+    }
+    return true;
+}
+
+[[noreturn]] void waitForProtocolProvisioning()
+{
+    Serial.println("Stop the WHOLE mesh before resetting routing history.");
+    Serial.println("Then send provision-state to initialize storage and reboot.");
+    char command[32]{};
+    size_t length = 0;
+    bool discard = false;
+    uint32_t lastNotice = millis();
+    while (true)
+    {
+        if (static_cast<uint32_t>(millis() - lastNotice) >= 10000u)
+        {
+            Serial.println("Radio offline: stop the whole mesh, then send provision-state.");
+            lastNotice = millis();
+        }
+        for (size_t processed = 0; processed < 64 && Serial.available(); ++processed)
+        {
+            const char value = static_cast<char>(Serial.read());
+            if (value == '\r')
+                continue;
+            if (discard)
+            {
+                if (value == '\n')
+                    discard = false;
+                continue;
+            }
+            if (value == '\n')
+            {
+                command[length] = '\0';
+                if (strcmp(command, "provision-state") == 0)
+                {
+                    DTPKPersistentState initial;
+                    initial.originSequence = provisioningSequence;
+                    if (persistProtocolState(initial))
+                    {
+                        Serial.println("Routing state verified. Rebooting.");
+                        Serial.flush();
+                        rp2040.reboot();
+                    }
+                    else
+                        Serial.println("Storage verification failed; radio remains offline.");
+                }
+                else
+                    Serial.println("Stop the whole mesh, then send exactly: provision-state");
+                length = 0;
+            }
+            else if (length + 1u < sizeof(command))
+                command[length++] = value;
+            else
+            {
+                length = 0;
+                discard = true;
+                Serial.println("Provisioning command too long; discarded.");
+            }
+        }
+        delay(10);
+    }
 }
 
 void printPayload(const uint8_t *payload, size_t size)
@@ -147,7 +243,7 @@ void printStatus()
     const MAC::Diagnostics &diagnostics = mac->getDiagnostics();
     Serial.printf(
         "node=%u radio=%s error=%d frequency=%.3f MHz SF%u BW%.0f\n"
-        "radio_errors=%lu rx_read=%lu rx_short=%lu rx_alloc=%lu heap=%d\n",
+        "radio_errors=%lu rx_read=%lu rx_short=%lu rx_alloc=%lu heap=%d state=%lu/%lu\n",
         NODE_ID,
         mac->isReady() ? "ready" : "fault",
         mac->getLastRadioError(),
@@ -158,7 +254,9 @@ void printStatus()
         static_cast<unsigned long>(diagnostics.rxReadErrors),
         static_cast<unsigned long>(diagnostics.rxTooShort),
         static_cast<unsigned long>(diagnostics.rxAllocationFailures),
-        rp2040.getFreeHeap());
+        rp2040.getFreeHeap(),
+        static_cast<unsigned long>(persistentWrites),
+        static_cast<unsigned long>(DTPK::getInstance()->persistentStateFailures()));
 }
 
 void sendText(uint16_t target, const char *text)
@@ -214,9 +312,12 @@ void handleCommand(char *line)
         char *targetText = line + 5;
         char *end = nullptr;
         const unsigned long parsed = strtoul(targetText, &end, 10);
+        const bool validSeparator =
+            end != targetText && end &&
+            std::isspace(static_cast<unsigned char>(*end));
         while (end && *end && std::isspace(static_cast<unsigned char>(*end)))
             ++end;
-        if (parsed == 0 || parsed > UINT16_MAX || !end || !*end)
+        if (parsed == 0 || parsed > UINT16_MAX || !validSeparator || !*end)
             Serial.println("Usage: send <node 1..65535> <text>");
         else
             sendText(static_cast<uint16_t>(parsed), end);
@@ -227,11 +328,18 @@ void handleCommand(char *line)
 
 void serviceSerial()
 {
-    while (Serial.available())
+    // Keep a continuous serial stream from starving the protocol loop.
+    for (size_t processed = 0; processed < 64 && Serial.available(); ++processed)
     {
         const char value = static_cast<char>(Serial.read());
         if (value == '\r')
             continue;
+        if (discardingSerialLine)
+        {
+            if (value == '\n')
+                discardingSerialLine = false;
+            continue;
+        }
         if (value == '\n')
         {
             serialLine[serialLineLength] = '\0';
@@ -244,6 +352,7 @@ void serviceSerial()
         else
         {
             serialLineLength = 0;
+            discardingSerialLine = true;
             Serial.println("Command discarded: line too long");
         }
     }
@@ -292,6 +401,13 @@ void setup()
     while (!Serial && static_cast<int32_t>(millis() - serialDeadline) < 0)
         delay(10);
 
+    // Hold the transceiver in reset until durable safety state is ready.
+    pinMode(RADIO_RESET, OUTPUT);
+    digitalWrite(RADIO_RESET, LOW);
+    DTPKPersistentState savedState;
+    if (!loadProtocolState(savedState))
+        waitForProtocolProvisioning();
+
     SPI1.setRX(RADIO_MISO);
     SPI1.setTX(RADIO_MOSI);
     SPI1.setSCK(RADIO_SCK);
@@ -311,7 +427,8 @@ void setup()
             RADIO_POWER_DBM,
             RADIO_CODING_RATE))
         restartAfterFatal("MAC initialization failed");
-    if (!DTPK::initialize(20, nextBootSequence(), false))
+    if (!DTPK::initialize(20, savedState.originSequence, false,
+                         persistProtocolState, savedState.feasibility))
         restartAfterFatal("DTProtocol initialization failed");
 
     DTPK::getInstance()->setPacketReceivedCallback(receivedDTPKPacket);
