@@ -1,5 +1,12 @@
 # Picopod T-Watch S3
 
+This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
+BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
+before deployment. The standard app has no automatic duty limit. The bench
+uses a separate sync word, serial control and bounded transmissions. Its
+[hardware results](https://github.com/mistrjirka/DTProtocol/tree/bench/433-hardware-20261211/bench)
+do not certify this app or storage migration.
+
 Picopod firmware for the LilyGo T-Watch S3, using DTProtocol v4 over the
 on-board SX1262 and a BLE gateway for phone/laptop access.
 
@@ -37,7 +44,7 @@ screen. Turning the screen off does **not** suspend LoRa or BLE.
 The watch and Heltec node use the same private LoRa PHY:
 
 ```text
-EU868 channel 0 (868.1 MHz), SF9, BW125, CR 4/7, private sync word
+EU433 channel 2 (433.425 MHz), SF8, BW125, CR 4/7, private sync word
 ```
 
 Default node ID is 3. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted before startup.

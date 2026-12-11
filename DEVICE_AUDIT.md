@@ -2,9 +2,9 @@
 
 Reviewed 2026-12-11. Board baseline: `e588b934613716780f82f4de96f6f0b789d9fd6f`.
 
-Protocol submodule: [`a50ed8099d8825942b79caa8cf731a47dbf40d26`](https://github.com/mistrjirka/DTProtocol/tree/a50ed8099d8825942b79caa8cf731a47dbf40d26).
+Protocol submodule: [`0cf2481`](https://github.com/mistrjirka/DTProtocol/tree/0cf2481227aae923c935bbe2a8052402a90ea6d6).
 
-## Result
+## Original audit result
 
 The supported T-Watch S3 target compiles with the durable-state DTProtocol
 integration and the local library update. No device was flashed. The build does
@@ -53,13 +53,12 @@ enqueue UI events. They do not call LVGL from another task.
 |---|---|
 | Default node ID | 3 |
 | Radio | SX1262, inherited by the local watch adapter |
-| Frequency | 868.1 MHz, EU868 channel 0 |
-| Modulation | SF9, BW125, CR4/7, private sync word |
+| Frequency | 433.425 MHz, EU433 channel 2 |
+| Modulation | SF8, BW125, CR4/7, private sync word |
 | Mobility hint | Enabled |
 | Persistent storage | ESP32 NVS, `dtpk/routing-state` |
 
-The Heltec default profile matches. The custom RP2040 board uses 433.425 MHz and
-SF8. It is a different radio profile and will not join this mesh as configured.
+The 433 MHz Heltec and custom RP2040 profiles match this watch.
 
 ## Remaining device checks
 

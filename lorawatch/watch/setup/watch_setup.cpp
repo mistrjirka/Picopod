@@ -30,11 +30,11 @@ namespace
 {
 constexpr uint16_t NODE_ID = PICOPOD_NODE_ID;
 constexpr uint16_t NO_TARGET = 0; // Zero is reserved for broadcast, not a node.
-constexpr uint8_t RADIO_CHANNEL = 0;
-constexpr uint8_t RADIO_SF = 9;
+constexpr uint8_t RADIO_CHANNEL = 2;
+constexpr uint8_t RADIO_SF = 8;
 constexpr float RADIO_BANDWIDTH_KHZ = 125.0f;
 constexpr int8_t RADIO_SQUELCH_DB = 15;
-constexpr int8_t RADIO_POWER_DBM = 13;
+constexpr int8_t RADIO_POWER_DBM = -5;
 constexpr uint8_t RADIO_CODING_RATE = 7;
 constexpr uint32_t ROUTE_REFRESH_MS = 1000;
 constexpr uint32_t SENSOR_REFRESH_MS = 1000;
@@ -1019,7 +1019,7 @@ bool watchSetup()
     configureSensors();
 
     if (!MAC::initialize(
-            radio, NODE_ID, MACRegion::EU868, RADIO_CHANNEL, RADIO_SF,
+            radio, NODE_ID, MACRegion::EU433, RADIO_CHANNEL, RADIO_SF,
             RADIO_BANDWIDTH_KHZ, RADIO_SQUELCH_DB, RADIO_POWER_DBM,
             RADIO_CODING_RATE))
     {
@@ -1059,7 +1059,7 @@ bool watchSetup()
     refreshRoutes(true);
     updateHomeAndDiagnostics();
     lv_disp_trig_activity(nullptr);
-    Serial.printf("Picopod watch node %u ready: EU868 C%u SF%u BW%.0f\n",
+    Serial.printf("Picopod watch node %u ready: EU433 C%u SF%u BW%.0f\n",
                   NODE_ID, RADIO_CHANNEL, RADIO_SF, RADIO_BANDWIDTH_KHZ);
     return true;
 }
