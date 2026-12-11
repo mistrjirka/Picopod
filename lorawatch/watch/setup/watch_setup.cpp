@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <DTPK.h>
+#include <DTPKState.h>
 #include <LV_Helper.h>
 #include <LilyGoLib.h>
 #include <bluetooth.h>
@@ -19,9 +20,16 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
+#ifndef PICOPOD_NODE_ID
+#define PICOPOD_NODE_ID 3
+#endif
+static_assert(PICOPOD_NODE_ID > 0 && PICOPOD_NODE_ID <= UINT16_MAX,
+              "PICOPOD_NODE_ID must be 1..65535");
+
 namespace
 {
-constexpr uint16_t NODE_ID = 3;
+constexpr uint16_t NODE_ID = PICOPOD_NODE_ID;
+constexpr uint16_t NO_TARGET = 0; // Zero is reserved for broadcast, not a node.
 constexpr uint8_t RADIO_CHANNEL = 0;
 constexpr uint8_t RADIO_SF = 9;
 constexpr float RADIO_BANDWIDTH_KHZ = 125.0f;
@@ -65,6 +73,7 @@ struct AppSettings
 };
 
 QueueHandle_t uiQueue = nullptr;
+QueueHandle_t sendResultQueue = nullptr;
 std::atomic<bool> wakeRequested{false};
 portMUX_TYPE irqMux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool pmuIrq = false;
@@ -81,7 +90,7 @@ uint32_t lastDisplayService = 0;
 bool settingsDirty = false;
 uint32_t settingsSaveAt = 0;
 uint32_t stepCount = 0;
-uint16_t selectedTarget = UINT16_MAX;
+uint16_t selectedTarget = NO_TARGET;
 uint8_t selectedQuickMessage = 0;
 std::vector<NeighborRecord> routes;
 
@@ -136,21 +145,76 @@ bool routesEqual(
     return true;
 }
 
-uint16_t nextBootSequence()
+constexpr size_t MAX_PROTOCOL_STATE_BYTES = 4096;
+constexpr size_t MAX_PERSISTENT_DESTINATIONS = 816;
+uint32_t persistentWrites = 0;
+
+bool persistProtocolState(const DTPKPersistentState &state)
+{
+    std::vector<uint8_t> bytes;
+    if (state.feasibility.size() > MAX_PERSISTENT_DESTINATIONS ||
+        !encodeDTPKState(state, bytes) ||
+        bytes.size() > MAX_PROTOCOL_STATE_BYTES)
+    {
+        Serial.println("DTPK persistent state exceeds storage capacity or is invalid");
+        return false;
+    }
+    Preferences preferences;
+    if (!preferences.begin("dtpk", false))
+        return false;
+    const bool saved =
+        preferences.putBytes("routing-state", bytes.data(), bytes.size()) == bytes.size();
+    preferences.end();
+    if (saved)
+        ++persistentWrites;
+    return saved;
+}
+
+bool loadProtocolState(DTPKPersistentState &state)
 {
     Preferences preferences;
     if (!preferences.begin("dtpk", false))
     {
-        uint16_t fallback = static_cast<uint16_t>(esp_random());
-        return fallback == 0 ? 1 : fallback;
+        Serial.println("Cannot open persistent DTPK state storage");
+        return false;
     }
-    uint16_t sequence = preferences.getUShort("boot-seq", 0);
-    sequence = static_cast<uint16_t>(sequence + 1u);
-    if (sequence == 0)
-        sequence = 1;
-    preferences.putUShort("boot-seq", sequence);
-    preferences.end();
-    return sequence;
+    const bool hasState = preferences.isKey("routing-state");
+    const size_t size = preferences.getBytesLength("routing-state");
+    if (hasState)
+    {
+        if (size == 0 || size > MAX_PROTOCOL_STATE_BYTES)
+        {
+            preferences.end();
+            Serial.println("Invalid persistent DTPK state size");
+            return false;
+        }
+        std::vector<uint8_t> bytes(size);
+        const bool read = preferences.getBytes("routing-state", bytes.data(), size) == size;
+        preferences.end();
+        if (!read || !decodeDTPKState(bytes.data(), bytes.size(), state))
+        {
+            Serial.println("Persistent DTPK state is corrupt; refusing unsafe recovery");
+            return false;
+        }
+    }
+    else
+    {
+        // The legacy format stored only the boot counter. It has no route
+        // safety history, so first upgrade requires a whole-mesh restart.
+        state.originSequence = preferences.getUShort("boot-seq", 0);
+        state.feasibility.clear();
+        preferences.end();
+        Serial.println("First durable DTPK boot: restart the whole mesh for migration");
+    }
+    state.originSequence = static_cast<uint16_t>(state.originSequence + 1u);
+    if (state.originSequence == 0)
+        state.originSequence = 1;
+    if (!persistProtocolState(state))
+    {
+        Serial.println("Cannot persist DTPK boot state");
+        return false;
+    }
+    return true;
 }
 
 void loadSettings()
@@ -168,15 +232,19 @@ void loadSettings()
     preferences.end();
 }
 
-void saveSettings()
+bool saveSettings()
 {
     Preferences preferences;
     if (!preferences.begin("picopod", false))
-        return;
-    preferences.putUChar("brightness", settings.brightness);
-    preferences.putUChar("timeout", settings.timeoutIndex);
-    preferences.putBool("haptic", settings.haptic);
+        return false;
+    const bool savedBrightness =
+        preferences.putUChar("brightness", settings.brightness) == sizeof(uint8_t);
+    const bool savedTimeout =
+        preferences.putUChar("timeout", settings.timeoutIndex) == sizeof(uint8_t);
+    const bool savedHaptic =
+        preferences.putBool("haptic", settings.haptic) == sizeof(bool);
     preferences.end();
+    return savedBrightness && savedTimeout && savedHaptic;
 }
 
 void markSettingsDirty()
@@ -189,8 +257,9 @@ void saveSettingsWhenDue(uint32_t now)
 {
     if (!settingsDirty || static_cast<int32_t>(now - settingsSaveAt) < 0)
         return;
-    saveSettings();
-    settingsDirty = false;
+    settingsDirty = !saveSettings();
+    if (settingsDirty)
+        settingsSaveAt = now + 1500u;
 }
 
 void postUiEvent(const UiEvent &event)
@@ -242,7 +311,11 @@ void onSendResult(uint8_t result, uint16_t ping)
     event.ping = ping;
     snprintf(event.text, sizeof(event.text),
              result ? "Delivered in %u ms" : "Delivery failed", ping);
-    postUiEvent(event);
+    // Completion must survive an incoming-message burst. The watch allows
+    // one outstanding send, so a separate one-slot mailbox cannot overflow.
+    if (sendResultQueue)
+        (void)xQueueOverwrite(sendResultQueue, &event);
+    wakeRequested.store(true, std::memory_order_release);
 }
 
 void IRAM_ATTR onPmuInterrupt()
@@ -332,7 +405,7 @@ void updateSendButtonState()
 {
     if (!sendButton)
         return;
-    if (routes.empty() || selectedTarget == UINT16_MAX || sending)
+    if (routes.empty() || selectedTarget == NO_TARGET || sending)
         lv_obj_add_state(sendButton, LV_STATE_DISABLED);
     else
         lv_obj_clear_state(sendButton, LV_STATE_DISABLED);
@@ -373,7 +446,7 @@ void updateRouteWidgets()
             options = "No reachable nodes";
         lv_dropdown_set_options(targetDropdown, options.c_str());
 
-        selectedTarget = UINT16_MAX;
+        selectedTarget = NO_TARGET;
         for (size_t index = 0; index < routes.size(); ++index)
         {
             if (routes[index].id == previous)
@@ -383,7 +456,7 @@ void updateRouteWidgets()
                 break;
             }
         }
-        if (selectedTarget == UINT16_MAX && !routes.empty())
+        if (selectedTarget == NO_TARGET && !routes.empty())
         {
             selectedTarget = routes.front().id;
             lv_dropdown_set_selected(targetDropdown, 0);
@@ -425,41 +498,46 @@ void refreshRoutes(bool force)
     Bluetooth::getInstance()->sendNeighborsUpdate();
 }
 
+void processUiEvent(const UiEvent &event)
+{
+    wakeDisplay();
+    if (event.type == UiEvent::Type::Incoming)
+    {
+        if (homeEvent)
+            lv_label_set_text_fmt(homeEvent, "From %u: %s",
+                                  event.sender, event.text);
+        if (inboxLabel)
+            lv_label_set_text_fmt(inboxLabel, "Latest from %u\n%s",
+                                  event.sender, event.text);
+        vibrateNotification();
+    }
+    else if (event.type == UiEvent::Type::SendResult)
+    {
+        sending = false;
+        if (sendStatus)
+            lv_label_set_text(sendStatus, event.text);
+        if (homeEvent)
+            lv_label_set_text(homeEvent, event.text);
+        if (event.success)
+            vibrateNotification();
+        updateSendButtonState();
+    }
+    else
+    {
+        if (homeEvent)
+            lv_label_set_text(homeEvent, event.text);
+    }
+}
+
 void processUiEvents()
 {
     if (!uiQueue)
         return;
     UiEvent event;
     while (xQueueReceive(uiQueue, &event, 0) == pdTRUE)
-    {
-        wakeDisplay();
-        if (event.type == UiEvent::Type::Incoming)
-        {
-            if (homeEvent)
-                lv_label_set_text_fmt(homeEvent, "From %u: %s",
-                                      event.sender, event.text);
-            if (inboxLabel)
-                lv_label_set_text_fmt(inboxLabel, "Latest from %u\n%s",
-                                      event.sender, event.text);
-            vibrateNotification();
-        }
-        else if (event.type == UiEvent::Type::SendResult)
-        {
-            sending = false;
-            if (sendStatus)
-                lv_label_set_text(sendStatus, event.text);
-            if (homeEvent)
-                lv_label_set_text(homeEvent, event.text);
-            if (event.success)
-                vibrateNotification();
-            updateSendButtonState();
-        }
-        else
-        {
-            if (homeEvent)
-                lv_label_set_text(homeEvent, event.text);
-        }
-    }
+        processUiEvent(event);
+    if (sendResultQueue && xQueueReceive(sendResultQueue, &event, 0) == pdTRUE)
+        processUiEvent(event);
 }
 
 void processPmu()
@@ -541,7 +619,7 @@ void updateHomeAndDiagnostics()
             diagnosticLabel,
             "Radio %s E%ld C%lu RX%lu/%lu\n"
             "BLE %s MTU%u D%lu/%lu/%lu\n"
-            "Node%u C%u SF%u BW%.0f",
+            "Node%u C%u NVS%lu/%lu",
             mac->isReady() ? "ready" : "fault",
             static_cast<long>(mac->getLastRadioError()),
             static_cast<unsigned long>(radioDiagnostics.radioCommandErrors),
@@ -552,7 +630,9 @@ void updateHomeAndDiagnostics()
             static_cast<unsigned long>(bluetoothDiagnostics.droppedWrites),
             static_cast<unsigned long>(bluetoothDiagnostics.droppedInboundMessages),
             static_cast<unsigned long>(bluetoothDiagnostics.droppedControlNotifications),
-            NODE_ID, RADIO_CHANNEL, RADIO_SF, RADIO_BANDWIDTH_KHZ);
+            NODE_ID, RADIO_CHANNEL,
+            static_cast<unsigned long>(persistentWrites),
+            static_cast<unsigned long>(DTPK::getInstance()->persistentStateFailures()));
     }
 }
 
@@ -577,7 +657,7 @@ void onQuickMessageChanged(lv_event_t *event)
 void onSendClicked(lv_event_t *event)
 {
     if (lv_event_get_code(event) != LV_EVENT_CLICKED || sending ||
-        selectedTarget == UINT16_MAX || !DTPK::getInstance())
+        selectedTarget == NO_TARGET || !DTPK::getInstance())
         return;
 
     const char *payload = QUICK_MESSAGES[selectedQuickMessage];
@@ -949,7 +1029,10 @@ bool watchSetup()
                           : INT16_MIN);
         return false;
     }
-    if (!DTPK::initialize(20, nextBootSequence(), true))
+    DTPKPersistentState savedState;
+    if (!loadProtocolState(savedState) ||
+        !DTPK::initialize(20, savedState.originSequence, true,
+                          persistProtocolState, savedState.feasibility))
     {
         Serial.println("DTProtocol initialization failed");
         return false;
@@ -958,7 +1041,8 @@ bool watchSetup()
     if (!beginLvglHelper(false))
         return false;
     uiQueue = xQueueCreate(8, sizeof(UiEvent));
-    if (!uiQueue)
+    sendResultQueue = xQueueCreate(1, sizeof(UiEvent));
+    if (!uiQueue || !sendResultQueue)
     {
         Serial.println("UI event queue allocation failed");
         return false;

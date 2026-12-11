@@ -1,6 +1,6 @@
 {
   "name": "LilyGoWatchLocal",
-  "version": "2.0.0-picopod.1",
+  "version": "2.0.0-picopod.2",
   "description": "Vendored LilyGo T-Watch S3 support used by Picopod",
   "frameworks": ["arduino"],
   "platforms": ["espressif32"],

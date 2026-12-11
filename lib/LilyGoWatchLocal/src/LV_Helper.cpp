@@ -55,16 +55,16 @@ void touchpad_read(lv_indev_drv_t *, lv_indev_data_t *data)
     switch (watch.getRotation())
     {
     case 0:
-        data->point.x = TFT_WIDTH - x;
-        data->point.y = TFT_HEIGHT - y;
+        data->point.x = TFT_WIDTH - 1 - x;
+        data->point.y = TFT_HEIGHT - 1 - y;
         break;
     case 1:
-        data->point.x = TFT_WIDTH - y;
+        data->point.x = TFT_WIDTH - 1 - y;
         data->point.y = x;
         break;
     case 3:
         data->point.x = y;
-        data->point.y = TFT_HEIGHT - x;
+        data->point.y = TFT_HEIGHT - 1 - x;
         break;
     case 2:
     default:

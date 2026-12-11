@@ -104,8 +104,15 @@ bool LilyGoLib::begin(Stream *stream)
     }
 
     log_println("Init LEDC");
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+    if (!ledcAttach(BOARD_TFT_BL, LEDC_BACKLIGHT_FREQ, LEDC_BACKLIGHT_BIT_WIDTH)) {
+        log_println("Failed to initialize display backlight PWM");
+        return false;
+    }
+#else
     ledcSetup(LEDC_BACKLIGHT_CHANNEL, LEDC_BACKLIGHT_FREQ, LEDC_BACKLIGHT_BIT_WIDTH);
     ledcAttachPin(BOARD_TFT_BL, LEDC_BACKLIGHT_CHANNEL);
+#endif
 
     log_println("Init TFT");
     TFT_eSPI::init();
@@ -129,33 +136,57 @@ bool LilyGoLib::begin(Stream *stream)
     }
 
     log_println("Init BMA423");
+#if SENSORLIB_VERSION_MAJOR > 0 || SENSORLIB_VERSION_MINOR > 2
+    res = SensorBMA423::begin(Wire);
+#else
     res = SensorBMA423::init(Wire);
+#endif
     if (!res) {
         log_println("Failed to find BMA423 - check your wiring!");
     } else {
         log_println("Initializing BMA423 succeeded");
+#if SENSORLIB_VERSION_MAJOR > 0 || SENSORLIB_VERSION_MINOR > 2
+        SensorBMA423::setRemapAxes(REMAP_BOTTOM_LAYER_TOP_RIGHT_CORNER);
+#else
         setReampAxes(REMAP_BOTTOM_LAYER_TOP_RIGHT_CORNER);
+#endif
         setStepCounterWatermark(1);
     }
 
     log_println("Init PCF8563 RTC");
+#if SENSORLIB_VERSION_MAJOR > 0 || SENSORLIB_VERSION_MINOR > 2
+    res = SensorPCF8563::begin(Wire);
+#else
     res = SensorPCF8563::init(Wire);
+#endif
     if (!res) {
         log_println("Failed to find PCF8563 - check your wiring!");
     } else {
         log_println("Initializing PCF8563 succeeded");
-        disableCLK();   //Disable clock output ， Conserve Backup Battery Current Consumption
+#if SENSORLIB_VERSION_MAJOR > 0 || SENSORLIB_VERSION_MINOR > 2
+        SensorPCF8563::setClockOutput(SensorPCF8563::CLK_DISABLE);
+#else
+        disableCLK();
+#endif
         hwClockRead();  //Synchronize RTC clock to system clock
     }
 
     log_println("Init DRV2605");
+#if SENSORLIB_VERSION_MAJOR > 0 || SENSORLIB_VERSION_MINOR > 2
+    res = SensorDRV2605::begin(Wire);
+#else
     res = SensorDRV2605::init(Wire);
+#endif
     if (!res) {
         log_println("Failed to find DRV2605 - check your wiring!");
     } else {
         log_println("Initializing DRV2605 succeeded");
         SensorDRV2605::selectLibrary(1);
+#if SENSORLIB_VERSION_MAJOR > 0 || SENSORLIB_VERSION_MINOR > 2
+        SensorDRV2605::setMode(SensorDRV2605::MODE_INTTRIG);
+#else
         SensorDRV2605::setMode(DRV2605_MODE_INTTRIG);
+#endif
         SensorDRV2605::useERM();
         SensorDRV2605::setWaveform(0, 15);  // play effect
         SensorDRV2605::setWaveform(1, 0);  // end waveform
@@ -173,6 +204,7 @@ bool LilyGoLib::begin(Stream *stream)
         log_println("Initializing Radio succeeded");
     } else {
         log_println("Failed to find Radio - check your wiring!");
+        return false;
     }
 #endif
 
@@ -284,13 +316,17 @@ void LilyGoLib::setBrightness(uint8_t level)
         writecommand(0x10); // display sleep
         setPowerMode(PMODE_MONITOR);
     }
-    if (!brightness)
+    if (!brightness && level != 0)
     {
         enableALDO2();
         writecommand(0x11); // display wakeup
     }
     brightness = level;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
+    ledcWrite(BOARD_TFT_BL, brightness);
+#else
     ledcWrite(LEDC_BACKLIGHT_CHANNEL, brightness);
+#endif
 }
 
 void LilyGoLib::decrementBrightness(uint8_t target_level)
@@ -405,16 +441,16 @@ bool LilyGoLib::beginPower()
 
     disableIRQ(XPOWERS_AXP2101_ALL_IRQ);
 
-    // Clear all interrupt flags
-    XPowersAXP2101::clearIrqStatus();
-
     // Enable the required interrupt function
-    watch.enableIRQ(
+    enableIRQ(
         XPOWERS_AXP2101_BAT_INSERT_IRQ | XPOWERS_AXP2101_BAT_REMOVE_IRQ |    // BATTERY
         XPOWERS_AXP2101_VBUS_INSERT_IRQ | XPOWERS_AXP2101_VBUS_REMOVE_IRQ |  // VBUS
         XPOWERS_AXP2101_PKEY_SHORT_IRQ | XPOWERS_AXP2101_PKEY_LONG_IRQ |     // POWER KEY
         XPOWERS_AXP2101_BAT_CHG_DONE_IRQ | XPOWERS_AXP2101_BAT_CHG_START_IRQ // CHARGE
     );
+
+    // Clear flags after changing the enabled interrupt sources.
+    XPowersAXP2101::clearIrqStatus();
 
     // Set the precharge charging current
     setPrechargeCurr(XPOWERS_AXP2101_PRECHARGE_50MA);
