@@ -2,7 +2,8 @@
 
 This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
 BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
-before deployment. This build applies the 10% EU433 duty limit. The bench
+before deployment. The EU433 default is 30% at all power settings. Queued link ACKs are enabled.
+Use the 10% override if required by the radiated power and local rules. The bench
 uses a separate sync word, serial control and bounded transmissions. Its
 [hardware results](https://github.com/mistrjirka/DTProtocol/tree/bench/433-hardware-20261211/bench)
 do not certify this app or storage migration.

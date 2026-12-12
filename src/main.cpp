@@ -225,7 +225,6 @@ void setup()
         RADIO_POWER_DBM,
         RADIO_CODING_RATE))
         restartAfterFatal("MAC initialization failed");
-    MAC::getInstance()->setDutyCycleLimitPercent(MAC::getInstance()->recommendedRegionalDutyCyclePercent());
     DTPKPersistentState savedState;
     if (!loadProtocolState(savedState) ||
         !DTPK::initialize(20, savedState.originSequence, false,
