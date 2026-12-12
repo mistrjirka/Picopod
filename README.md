@@ -1,6 +1,6 @@
 # Picopod T-Watch S3
 
-This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
+This firmware targets 433 MHz boards at 433.425 MHz, SF8,
 BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
 before deployment. The EU433 default is 30% at all power settings. Queued link ACKs are enabled.
 Use the 10% override if required by the radiated power and local rules. The bench
@@ -143,3 +143,11 @@ the headless node uses `state`. Both show successful writes/failures.
 
 Build measurements, reviewed source versions and remaining device checks are in
 [DEVICE_AUDIT.md](DEVICE_AUDIT.md).
+
+## Control Wi-Fi from Android
+
+Connect to this gateway over Bluetooth in [LoRa Chat 1.3](https://github.com/mistrjirka/LORA-CHAT/tree/main).
+Open **Wi-Fi** and enter this node's Wi-Fi password once. If Wi-Fi is already on,
+tap **Refresh** and **Verify and save control key**. Otherwise tap **Turn hotspot on**.
+After the gateway confirms, use the same screen to switch power and see the client count.
+See the [setup guide](https://github.com/mistrjirka/DTProtocol/blob/main/docs/MESH_IP.md).
