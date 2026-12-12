@@ -12,7 +12,7 @@ on-board SX1262 and a BLE gateway for phone/laptop access.
 
 ## Watch UI
 
-Swipe horizontally between five pages.
+Swipe horizontally between six pages.
 
 1. **Home** shows local time, battery, BLE, steps, role and peers. Tap the time
    to edit the clock. Tap the network or message row for a shortcut.
@@ -25,7 +25,16 @@ Swipe horizontally between five pages.
    to learn the change. The existing watch discovery cadence stays mobile.
    Watch edits persist after a short debounce. Phone role overrides last
    until restart. Details shows startup noise, BLE and storage diagnostics.
-5. **Display & power** controls brightness, timeout, vibration and offline sleep.
+5. **Wi-Fi hotspot** shares this node with a phone or laptop. Enable it,
+   reveal the password, join `Picopod-6` and open `http://10.77.6.1/`.
+   The dashboard shows the address on which your client can host a server.
+   Substitute your node number for 6 on other watches.
+6. **Display & power** controls brightness, timeout, vibration and offline sleep.
+
+For Linux USB tethering, run `sudo python3 lib/DTProtocol/tools/mesh_usb.py /dev/ttyACM0`
+with pyserial and iproute2 installed. See the [mesh IP guide](lib/DTProtocol/docs/MESH_IP.md)
+for addresses, network limits and a working web server example. The network
+is local and intended for trusted peers. Wi-Fi starts off after a reset.
 
 ## Power and time
 
@@ -36,7 +45,7 @@ LoRa and BLE keep running. Touch, double tap or a message wakes the display.
 
 Hold **Hold for offline sleep** to suspend the watch. This disconnects the
 mesh, interrupts transit traffic and stops step counting. Finish traffic
-and disconnect BLE first. Use a short side-key press to wake and rejoin.
+and disconnect BLE, Wi-Fi and USB tethering first. Use a short side-key press to wake and rejoin.
 The network must discover routes again. A low PMU interrupt pin or failure
 to arm wakeup prevents sleep. USB charge events do not wake offline sleep.
 

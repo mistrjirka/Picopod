@@ -12,12 +12,12 @@ void captureFrame(lv_disp_drv_t *drv, const lv_area_t *area, lv_color_t *c)
 void testCommand(const char *line)
 {
     int page;
-    if (sscanf(line, "page %d", &page) == 1 && page >= 0 && page <= 6) {
+    if (sscanf(line, "page %d", &page) == 1 && page >= 0 && page <= 7) {
         wakeDisplay();
         if (editor) closeClock();
         if (detailPanel) closeDetails(nullptr);
-        if (page == 5) showClockEditor(nullptr);
-        else if (page == 6) showDetails(nullptr);
+        if (page == 6) showClockEditor(nullptr);
+        else if (page == 7) showDetails(nullptr);
         else lv_obj_set_tile_id(tileview, page, 0, LV_ANIM_OFF);
     } else if (!strcmp(line, "frame") && displayOn) {
         auto *d = lv_disp_get_default();

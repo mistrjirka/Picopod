@@ -142,6 +142,12 @@ bool LilyGoLib::begin(Stream *stream)
     res = SensorBMA423::begin(Wire);
 #else
     res = SensorBMA423::init(Wire);
+    // After an offline power transition, retry only a failed configuration.
+    // Avoid resetting a healthy step counter on an ordinary warm boot.
+    if (!res) {
+        SensorBMA423::reset();
+        res = SensorBMA423::init(Wire);
+    }
 #endif
     if (!res) {
         log_println("Failed to find BMA423 - check your wiring!");

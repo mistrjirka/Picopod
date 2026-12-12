@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <DTPK.h>
+#include <DTPHotspot.h>
 #include <DTPKState.h>
 #include <LV_Helper.h>
 #include <LilyGoLib.h>
@@ -119,6 +120,10 @@ lv_obj_t *brightnessSlider, *brightnessValue, *timeoutDropdown, *hapticSwitch;
 lv_obj_t *roleSwitch, *roleText, *radioText, *powerText, *clockText, *sleepStatus;
 lv_obj_t *homeRole, *homeLinks, *batteryBar, *routeText, *emptyRoutes;
 lv_obj_t *detailPanel = nullptr;
+lv_obj_t *apToggle, *apName, *apUrl, *apKey, *apStatus, *apButton;
+bool showKey = false;
+bool apFailed = false;
+void updateHotspot();
 lv_obj_t *editor = nullptr;
 lv_obj_t *dateFields[5];
 lv_obj_t *editStatus;
@@ -375,6 +380,8 @@ void wakeDisplay()
 void turnDisplayOff()
 {
     if (!displayOn) return;
+    showKey = false;
+    if (apKey) lv_label_set_text(apKey, "");
     watch.setBrightness(0);
     displayOn = false;
     screenChanged = millis();
@@ -603,6 +610,7 @@ void updateSelectedRoute()
 void updateHomeAndDiagnostics()
 {
     ++sensorReads;
+    updateHotspot();
     clockState = readClock(clockDate);
     if (clockState == watchclock::State::Valid) {
         static const char *months[] = {"Jan","Feb","Mar","Apr","May","Jun",
@@ -673,6 +681,10 @@ void configurePmu();
 void enterDeepSleep()
 {
     deepRequested = false;
+    if (DTPHotspot::active() || DTPHotspot::tethered()) {
+        lv_label_set_text(sleepStatus, "Disconnect Wi-Fi / USB first");
+        return;
+    }
     MAC *mac = MAC::getInstance();
     if (sending || mac->getMode() == SENDING || Bluetooth::getInstance()->deviceIsConnected()) {
         lv_label_set_text(sleepStatus, "Busy or BLE linked");
@@ -702,7 +714,6 @@ void enterDeepSleep()
     turnDisplayOff();
     watch.disablePedometer();
     watch.disableAccelerometer();
-    watch.enablePowerSave();
     watch.disableBLDO2();
     watch.disableALDO3(); // Touch must be power cycled, no hardware reset pin.
     watch.disableALDO4(); // Radio restarts with a fresh persisted sequence.
@@ -718,10 +729,10 @@ void closeDetails(lv_event_t *);
 
 void serviceConsole()
 {
-    static char line[40];
+    static char line[320];
     static size_t n = 0;
     static bool overflow = false;
-    for (int i = 0; i < 48 && Serial.available(); ++i) {
+    for (int i = 0; i < 384 && Serial.available(); ++i) {
         int c = Serial.read();
         if (c < 0 || c == '\r') continue;
         if (c != '\n') {
@@ -734,6 +745,7 @@ void serviceConsole()
         if (overflow) { overflow = false; continue; }
         watchclock::Date d;
         char extra;
+        if (DTPHotspot::command(line)) { if (!strncmp(line,"hotspot ",8)) refreshNeeded = true; continue; }
         if (!strcmp(line, "status")) printStatus();
         else if (!strcmp(line, "screen off")) turnDisplayOff();
         else if (!strcmp(line, "screen on")) wakeDisplay();
@@ -872,14 +884,14 @@ lv_obj_t *button(lv_obj_t *p, int x, int y, int w, int h, const char *text,
 lv_obj_t *page(unsigned index, const char *title)
 {
     auto *p = lv_tileview_add_tile(tileview, index, 0,
-        lv_dir_t((index ? LV_DIR_LEFT : 0) | (index < 4 ? LV_DIR_RIGHT : 0)));
+        lv_dir_t((index ? LV_DIR_LEFT : 0) | (index < 5 ? LV_DIR_RIGHT : 0)));
     surface(p, BG, 0);
     if (title) label(p, 14, 8, 216, title, &lv_font_montserrat_18);
-    for (unsigned i = 0; i < 5; ++i) {
+    for (unsigned i = 0; i < 6; ++i) {
         auto *dot = lv_obj_create(p);
         surface(dot, i == index ? MINT : 0x364855, 3);
         lv_obj_set_size(dot, i == index ? 14 : 5, 5);
-        lv_obj_set_pos(dot, 89 + i*13 + (i > index ? 9 : 0), 229);
+        lv_obj_set_pos(dot, 82 + i*13 + (i > index ? 9 : 0), 229);
     }
     return p;
 }
@@ -1051,7 +1063,65 @@ void createNetworkPage(lv_obj_t *p)
     powerText = label(p, 14, 162, 216, "", &lv_font_montserrat_12, MUTED);
     clockText = label(p, 14, 184, 216, "", &lv_font_montserrat_12, MUTED);
     button(p, 125, 3, 104, 32, "Details  " LV_SYMBOL_RIGHT, showDetails);
-    label(p, 14, 205, 215, "Tap home clock to set time", &lv_font_montserrat_12, MINT);
+    auto *link = label(p, 14, 205, 215, LV_SYMBOL_WIFI "   Wi-Fi hotspot   " LV_SYMBOL_RIGHT, &lv_font_montserrat_12, MINT);
+    lv_obj_add_flag(link, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_ext_click_area(link, 6);
+    lv_obj_add_event_cb(link, [](lv_event_t *) { lv_obj_set_tile_id(tileview,4,0,LV_ANIM_ON); },
+                        LV_EVENT_CLICKED,nullptr);
+}
+
+void updateHotspot()
+{
+    const bool on = DTPHotspot::active();
+    if (on) lv_obj_add_state(apToggle, LV_STATE_CHECKED);
+    else lv_obj_clear_state(apToggle, LV_STATE_CHECKED);
+    lv_label_set_text(apName, on ? DTPHotspot::name() : "Share mesh");
+    if (on) {
+        lv_label_set_text_fmt(apUrl,"http://%s",DTPHotspot::address());
+        lv_label_set_text_fmt(apStatus,"%u connected   /   DHCP on",DTPHotspot::clients());
+        lv_obj_clear_state(apButton, LV_STATE_DISABLED);
+    } else {
+        showKey = false;
+        if (DTPHotspot::tethered()) {
+            lv_label_set_text_fmt(apUrl,"10.77.%u.254",unsigned(NODE_ID));
+            lv_label_set_text(apStatus,"USB tether connected");
+        } else {
+            lv_label_set_text(apUrl,"Local access only");
+            lv_label_set_text(apStatus,apFailed ? "Could not start Wi-Fi" : "Connect a phone or laptop");
+        }
+        lv_obj_add_state(apButton, LV_STATE_DISABLED);
+    }
+    lv_label_set_text(apKey,showKey ? DTPHotspot::password() : "");
+    lv_label_set_text(lv_obj_get_child(apButton,0),showKey ? "Hide password" : "Show password");
+}
+
+void changeHotspot(lv_event_t *)
+{
+    showKey = false;
+    apFailed = false;
+    if (lv_obj_has_state(apToggle, LV_STATE_CHECKED))
+        apFailed = !DTPHotspot::start();
+    else DTPHotspot::stop();
+    updateHotspot();
+}
+
+void createHotspotPage(lv_obj_t *p)
+{
+    apName=label(p,14,47,150,"", &lv_font_montserrat_16,MINT);
+    apToggle=toggle(p,42,false,changeHotspot);
+    apStatus=label(p,14,79,216,"",&lv_font_montserrat_12,MUTED);
+    apUrl=label(p,14,103,216,"",&lv_font_montserrat_16);
+    apKey=label(p,8,131,224,"",&lv_font_montserrat_14,AMBER,LV_TEXT_ALIGN_CENTER);
+    apButton=button(p,12,155,216,36,"Show password",[](lv_event_t *) {
+        showKey=!showKey;
+        updateHotspot();
+    });
+    label(p,12,200,216,"Off after 5 min without clients",&lv_font_montserrat_12,MUTED,LV_TEXT_ALIGN_CENTER);
+    lv_obj_add_event_cb(tileview,[](lv_event_t *) {
+        showKey=false;
+        updateHotspot();
+    },LV_EVENT_VALUE_CHANGED,nullptr);
+    updateHotspot();
 }
 
 void createSettingsPage(lv_obj_t *p)
@@ -1145,7 +1215,8 @@ void createUi()
     createMessagesPage(page(1, "Messages"));
     createMeshPage(page(2, "Routes"));
     createNetworkPage(page(3, "Network"));
-    createSettingsPage(page(4, "Display & power"));
+    createHotspotPage(page(4, "Wi-Fi hotspot"));
+    createSettingsPage(page(5, "Display & power"));
     lv_obj_set_tile_id(tileview, 0, 0, LV_ANIM_OFF);
 }
 
@@ -1225,6 +1296,7 @@ bool watchSetup()
         Serial.println("UI event queue allocation failed");
         return false;
     }
+    if (!DTPHotspot::begin(NODE_ID)) Serial.println("Mesh IP unavailable");
     createUi();
 
     Bluetooth::initialize();
@@ -1247,6 +1319,7 @@ bool watchSetup()
 void watchLoop()
 {
     Bluetooth::getInstance()->loop();
+    DTPHotspot::tick();
     processPmu();
     processMotion();
     processUiEvents();
