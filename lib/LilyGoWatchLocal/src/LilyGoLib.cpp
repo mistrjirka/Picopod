@@ -86,15 +86,8 @@ bool LilyGoLib::begin(Stream *stream)
     pinMode(BOARD_TOUCH_INT, INPUT);
 
     Wire.begin(BOARD_I2C_SDA, BOARD_I2C_SCL);
-    if (stream) {
-        deviceScan(&Wire, stream);
-    }
-
-    Wire1.begin(BOARD_TOUCH_SDA, BOARD_TOUCH_SCL);
-    if (stream) {
-        deviceScan(&Wire1, stream);
-    }
-
+    // ALDO3 is off after offline sleep. Probing unpowered touch I2C
+    // before restoring the rails can stall every address until timeout.
     log_println("Init PMU");
     if (!beginPower()) {
         log_println("Failed to find PMU - check your wiring!");
@@ -103,6 +96,13 @@ bool LilyGoLib::begin(Stream *stream)
         log_println("Initializing PMU succeeded");
     }
 
+    Wire1.begin(BOARD_TOUCH_SDA, BOARD_TOUCH_SCL);
+#ifdef PICOPOD_SCAN_I2C
+    if (stream) {
+        deviceScan(&Wire, stream);
+        deviceScan(&Wire1, stream);
+    }
+#endif
     log_println("Init LEDC");
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
     if (!ledcAttach(BOARD_TFT_BL, LEDC_BACKLIGHT_FREQ, LEDC_BACKLIGHT_BIT_WIDTH)) {
@@ -132,6 +132,8 @@ bool LilyGoLib::begin(Stream *stream)
         log_println("Failed to find FT6X36 - check your wiring!");
     } else {
         log_println("Initializing FT6X36 succeeded");
+        touchReady = true;
+        setPowerMode(PMODE_ACTIVE);
         interruptTrigger(); //enable Interrupt
     }
 
@@ -168,7 +170,7 @@ bool LilyGoLib::begin(Stream *stream)
 #else
         disableCLK();
 #endif
-        hwClockRead();  //Synchronize RTC clock to system clock
+        // The watch checks VL, STOP and the calendar before using the RTC.
     }
 
     log_println("Init DRV2605");
@@ -190,7 +192,7 @@ bool LilyGoLib::begin(Stream *stream)
         SensorDRV2605::useERM();
         SensorDRV2605::setWaveform(0, 15);  // play effect
         SensorDRV2605::setWaveform(1, 0);  // end waveform
-        SensorDRV2605::run();
+        // Avoid a vibration at each boot, especially with haptics off.
     }
 
 #ifdef USING_TWATCH_S3
@@ -200,12 +202,17 @@ bool LilyGoLib::begin(Stream *stream)
                    BOARD_RADIO_MOSI);
 
     //Using default params，433Mhz,bw:125k,sf:9,cr:7,syncword:18,txpower:10
-    if (SX1262::begin() == RADIOLIB_ERR_NONE) {
-        log_println("Initializing Radio succeeded");
-    } else {
-        log_println("Failed to find Radio - check your wiring!");
+    int16_t rc = SX1262::begin();
+    if (rc != RADIOLIB_ERR_NONE) {
+        // Allow a cold radio rail to settle before retrying initialization.
+        delay(100);
+        rc = SX1262::begin();
+    }
+    if (rc != RADIOLIB_ERR_NONE) {
+        Serial.printf("SX1262 initialization error %d\n", int(rc));
         return false;
     }
+    log_println("Initializing Radio succeeded");
 #endif
 
     beginCore();
@@ -314,12 +321,15 @@ void LilyGoLib::setBrightness(uint8_t level)
     {
         disableALDO2();
         writecommand(0x10); // display sleep
-        setPowerMode(PMODE_MONITOR);
+        if (touchReady) setPowerMode(PMODE_MONITOR);
     }
     if (!brightness && level != 0)
     {
         enableALDO2();
         writecommand(0x11); // display wakeup
+        // At boot the panel initializes before Wire1 touch setup.
+        if (touchReady)
+            setPowerMode(PMODE_ACTIVE);
     }
     brightness = level;
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
@@ -365,7 +375,7 @@ bool LilyGoLib::beginPower()
     // ! ESP32S3 VDD, Don't change
     // setDC1Voltage(3300);
 
-    //! RTC VBAT , Don't change
+    // Keep board defaults. The RTC cell charger is VBACKUP.
     setALDO1Voltage(3300);
 
     //! TFT BACKLIGHT VDD , Don't change
@@ -390,7 +400,7 @@ bool LilyGoLib::beginPower()
     disableDLDO1();
     disableDLDO2();
 
-    enableALDO1(); //! RTC VBAT
+    enableALDO1(); // Preserve board power configuration
     enableALDO2(); //! TFT BACKLIGHT   VDD
     enableALDO3(); //! Screen touch VDD
     enableALDO4(); //! Radio VDD
@@ -463,9 +473,9 @@ bool LilyGoLib::beginPower()
     setChargeTargetVoltage(XPOWERS_AXP2101_CHG_VOL_4V35);
 
     // Set RTC Battery voltage to 3.3V
-    setButtonBatteryChargeVoltage(3300);
-
-    enableButtonBatteryCharge();
+    if (!setButtonBatteryChargeVoltage(3300) || !enableButtonBatteryCharge() ||
+        !isEanbleButtonBatteryCharge() || getButtonBatteryVoltage() != 3300)
+        log_println("Check RTC backup charger configuration");
 #else
 
     bool res = XPowersAXP202::init(Wire);

@@ -2,7 +2,7 @@
 
 This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
 BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
-before deployment. The standard app has no automatic duty limit. The bench
+before deployment. The watch applies the MAC EU433 duty limit of 10%. The bench
 uses a separate sync word, serial control and bounded transmissions. Its
 [hardware results](https://github.com/mistrjirka/DTProtocol/tree/bench/433-hardware-20261211/bench)
 do not certify this app or storage migration.
@@ -12,20 +12,45 @@ on-board SX1262 and a BLE gateway for phone/laptop access.
 
 ## Watch UI
 
-Swipe horizontally between four pages:
+Swipe horizontally between five pages.
 
-1. **Home** — time/date, battery or USB state, BLE state, steps, sensor
-   temperature, route count and the latest message or delivery event.
-2. **Messages** — select a reachable node and send one of five useful quick
-   messages. Arbitrary text is available through the BLE client in DTProtocol.
-3. **Mesh** — complete reachable-node table, next hop, distance, manual refresh
-   and the startup-calibrated channel-noise range without retuning the live radio.
-4. **Settings** — brightness, screen timeout, message vibration, immediate
-   screen-off and live radio/BLE diagnostic counters.
+1. **Home** shows local time, battery, BLE, steps, role and peers. Tap the time
+   to edit the clock. Tap the network or message row for a shortcut.
+2. **Messages** sends a preset with end-to-end acknowledgment. A lost
+   destination clears the selection. Use the BLE client for arbitrary text.
+3. **Routes** lists destinations, next hop and distance. Tap a row to choose
+   the recipient. Tables refresh while visible, including up to 255 routes.
+4. **Network** switches between mobile endpoint and transit relay. The
+   endpoint withdraws advertised transit routes. Allow time for other nodes
+   to learn the change. The existing watch discovery cadence stays mobile.
+   Watch edits persist after a short debounce. Phone role overrides last
+   until restart. Details shows startup noise, BLE and storage diagnostics.
+5. **Display & power** controls brightness, timeout, vibration and offline sleep.
 
-A short power-button press toggles the display. A long press saves pending
-settings and powers down. Touch, double-tap motion and incoming messages wake the
-screen. Turning the screen off does **not** suspend LoRa or BLE.
+## Power and time
+
+A short side-key press toggles the display. A long key press requests shutdown.
+The default screen timeout is 30 seconds. Standby stops LVGL refresh and
+periodic sensor reads, puts touch into monitor mode and runs at 80 MHz.
+LoRa and BLE keep running. Touch, double tap or a message wakes the display.
+
+Hold **Hold for offline sleep** to suspend the watch. This disconnects the
+mesh, interrupts transit traffic and stops step counting. Finish traffic
+and disconnect BLE first. Use a short side-key press to wake and rejoin.
+The network must discover routes again. A low PMU interrupt pin or failure
+to arm wakeup prevents sleep. USB charge events do not wake offline sleep.
+
+The PCF8563 retains local wall time. Correct it after a timezone or daylight
+saving change. A low voltage flag, stopped clock, invalid calendar or I2C
+error suppresses the time display. A plausible date can still be stale.
+The AXP2101 backup charger stays enabled at the board default of 3300 mV.
+That register reports a configured target. It cannot measure cell charge.
+
+USB serial at 115200 accepts newline-terminated `status`, `screen off`,
+`screen on`, `clock YYYY-MM-DDTHH:MM:SS` (local time), and `sleep test`.
+The last command takes the offline path with an extra 12-second timer.
+Reconnect after USB reappears. Check `wake=4`, progressing RTC time,
+`backup=1`, `mesh=1` and `ble=1`. No command is needed to run on battery.
 
 ## Reliability and ownership
 
@@ -47,7 +72,7 @@ The watch and Heltec node use the same private LoRa PHY:
 EU433 channel 2 (433.425 MHz), SF8, BW125, CR 4/7, private sync word
 ```
 
-Default node ID is 3. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted before startup.
+This build uses node ID 6. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted before startup.
 
 Every node in one mesh needs a distinct ID in `1..65535`. Set
 `-DPICOPOD_NODE_ID=<id>` in the PlatformIO build flags for additional devices.
@@ -103,7 +128,7 @@ These counters do not measure physical erase cycles or message delivery.
 
 ESP32 stores one checksummed `routing-state` blob in the `dtpk` NVS namespace.
 NVS provides the platform storage layer. Actual flash latency and power-cut
-recovery still require a device test. The watch diagnostics label is `NVS`;
+recovery still require a device test. The watch shows the counters in Network > Details and
 the headless node uses `state`. Both show successful writes/failures.
 
 Build measurements, reviewed source versions and remaining device checks are in

@@ -84,3 +84,42 @@ failed runtime save callbacks. Boot/provisioning failures are printed before
 normal diagnostics exist. Neither counter is a physical sector-erase count.
 The 816-entry limit concerns all retained destination bounds, including nodes
 that are no longer reachable. It is not a limit on only the current route table.
+
+## Watch power and UI follow-up, 2026-12-12
+
+The installed night image matched the raw radio bench revision 17. The UI
+build pins DTProtocol `ec43fd7`. Only the application partition was written.
+The release used 49,956 bytes of static RAM and 1,484,729 bytes of program
+space. Release application binary SHA-256:
+
+`e40b571183e75f3e68ca71a888070f97091577de99ca718a69ff3cbb06215677`
+
+The RTC originally returned a plausible date in February 2025 without a
+voltage flag. A USB time correction was read back successfully. The charger
+enable and configured target were read back from AXP2101. Test the PCF8563
+low-voltage flag separately from the wall clock value.
+
+The initial offline wake attempt exposed a startup stall while scanning
+the unpowered touch bus. Power rails now come up before touch bus init.
+The optional address scan is off in normal builds. Test builds with
+`-DPICOPOD_UI_TEST` can select `page 0` through `page 6` and capture the
+240 x 240 RGB565 buffer with `frame` over USB. These controls are absent
+from the release. Display capture checks layout, not physical touch.
+
+For the standby check, record two `status` lines several seconds apart
+between `screen off` and `screen on`, then another once rendering resumes.
+For each timed wake, log `status`, issue `sleep test`, check USB disappears,
+then reconnect after 16 seconds and query `status` again. Repeat three times.
+Do this on an isolated test node with no pending messages. USB power
+remains connected. A wake reason of 4 is the ESP timer.
+
+Run from the root:
+
+```sh
+g++ -std=c++11 -Wall -Wextra -Werror tests/clock_data.cpp -o /tmp/picoclock && /tmp/picoclock
+python3 tests/check_power_log.py tests/power_trace.txt
+```
+
+These checks do not measure main or backup current, verify a physical
+key press, prove retention with the main battery disconnected, or test
+an end-to-end message to another production node.

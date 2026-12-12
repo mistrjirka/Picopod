@@ -1,0 +1,11 @@
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:55:31 backup=1 target=3300 usb=1 bat=4263 pct=100 key=1 wake=0 mesh=1 mobile=1 ble=1 ui=2689 reads=8 heap=210468 stack=5112
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:55:32 backup=1 target=3300 usb=1 bat=4262 pct=100 key=1 wake=0 mesh=1 mobile=1 ble=1 ui=3469 reads=10 heap=210468 stack=5112
+WATCH node=6 awake=0 mhz=80 bl=0 rtc=OK time=2026-12-12T12:55:34 backup=1 target=3300 usb=1 bat=4262 pct=100 key=1 wake=0 mesh=1 mobile=1 ble=1 ui=3620 reads=10 heap=210468 stack=5112
+WATCH node=6 awake=0 mhz=80 bl=0 rtc=OK time=2026-12-12T12:55:38 backup=1 target=3300 usb=1 bat=4262 pct=100 key=1 wake=0 mesh=1 mobile=1 ble=1 ui=3620 reads=10 heap=210468 stack=5112
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:55:40 backup=1 target=3300 usb=1 bat=4262 pct=100 key=1 wake=0 mesh=1 mobile=1 ble=1 ui=4167 reads=12 heap=210468 stack=5112
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:55:40 backup=1 target=3300 usb=1 bat=4262 pct=100 key=1 wake=0 mesh=1 mobile=1 ble=1 ui=4335 reads=12 heap=210492 stack=5112
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:55:58 backup=1 target=3300 usb=1 bat=4261 pct=100 key=1 wake=4 mesh=1 mobile=1 ble=1 ui=441 reads=4 heap=210464 stack=4904
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:55:58 backup=1 target=3300 usb=1 bat=4261 pct=100 key=1 wake=4 mesh=1 mobile=1 ble=1 ui=512 reads=4 heap=210440 stack=4904
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:56:16 backup=1 target=3300 usb=1 bat=4263 pct=100 key=1 wake=4 mesh=1 mobile=1 ble=1 ui=275 reads=3 heap=210408 stack=5224
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:56:17 backup=1 target=3300 usb=1 bat=4263 pct=100 key=1 wake=4 mesh=1 mobile=1 ble=1 ui=343 reads=4 heap=210416 stack=5224
+WATCH node=6 awake=1 mhz=160 bl=1 rtc=OK time=2026-12-12T12:56:34 backup=1 target=3300 usb=1 bat=4263 pct=100 key=1 wake=4 mesh=1 mobile=1 ble=1 ui=278 reads=3 heap=210432 stack=5236

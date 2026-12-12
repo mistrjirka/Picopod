@@ -149,6 +149,7 @@ private:
 
 
 
+    bool touchReady = false;
     uint8_t brightness;
     Stream *stream;
     SleepMode_t sleepMode;
