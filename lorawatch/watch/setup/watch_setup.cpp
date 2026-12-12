@@ -1276,7 +1276,6 @@ bool watchSetup()
         return false;
     }
     MAC *mac = MAC::getInstance();
-    mac->setDutyCycleLimitPercent(mac->recommendedRegionalDutyCyclePercent());
     DTPKPersistentState savedState;
     if (!loadProtocolState(savedState) ||
         !DTPK::initialize(20, savedState.originSequence, true,
