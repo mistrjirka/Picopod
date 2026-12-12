@@ -4,6 +4,7 @@
 #include <SPI.h>
 
 #include <DTPK.h>
+#include <DTPHotspot.h>
 #include <DTPKState.h>
 #include <bluetooth.h>
 #include <mac.h>
@@ -14,6 +15,29 @@
 static_assert(PICOPOD_NODE_ID > 0 && PICOPOD_NODE_ID <= UINT16_MAX,
               "PICOPOD_NODE_ID must be 1..65535");
 
+void serviceHotspot()
+{
+    static char line[320];
+    static unsigned n;
+    static uint32_t down;
+    static bool handled;
+    for (int i = 0; i < 384 && Serial.available(); ++i) {
+        int c = Serial.read();
+        if (c == '\n') {
+            if (n < sizeof(line)) {
+                line[n] = 0;
+                DTPHotspot::command(line);
+            }
+            n = 0;
+        } else if (c != '\r' && n < sizeof(line)) line[n++] = c;
+    }
+    if (digitalRead(0)) { down = 0; handled = false; }
+    else if (!down) down = millis();
+    else if (!handled && millis() - down >= 1500) {
+        handled = true;
+        DTPHotspot::command(DTPHotspot::active() ? "hotspot off" : "hotspot on");
+    }
+}
 namespace
 {
 constexpr uint16_t NODE_ID = PICOPOD_NODE_ID;
@@ -201,12 +225,15 @@ void setup()
         RADIO_POWER_DBM,
         RADIO_CODING_RATE))
         restartAfterFatal("MAC initialization failed");
+    MAC::getInstance()->setDutyCycleLimitPercent(MAC::getInstance()->recommendedRegionalDutyCyclePercent());
     DTPKPersistentState savedState;
     if (!loadProtocolState(savedState) ||
         !DTPK::initialize(20, savedState.originSequence, false,
                           persistProtocolState, savedState.feasibility))
         restartAfterFatal("DTProtocol initialization failed");
 
+    DTPHotspot::begin(NODE_ID);
+    pinMode(0, INPUT_PULLUP);
     Bluetooth::initialize();
     Bluetooth *bluetooth = Bluetooth::getInstance();
     bluetooth->setDeviceName("DTPK-StickLiteV3");
@@ -220,6 +247,8 @@ void setup()
 void loop()
 {
     Bluetooth::getInstance()->loop();
+    DTPHotspot::tick();
+    serviceHotspot();
 
     static uint32_t lastPrint = 0;
     const uint32_t now = millis();

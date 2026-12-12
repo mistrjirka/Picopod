@@ -2,13 +2,25 @@
 
 This review branch targets the owner's 433 MHz boards at 433.425 MHz, SF8,
 BW125, CR4/7 and −5 dBm requested output. Check antenna, power and airtime
-before deployment. The standard app has no automatic duty limit. The bench
+before deployment. This build applies the 10% EU433 duty limit. The bench
 uses a separate sync word, serial control and bounded transmissions. Its
 [hardware results](https://github.com/mistrjirka/DTProtocol/tree/bench/433-hardware-20261211/bench)
 do not certify this app or storage migration.
 
 Headless Picopod node for the Heltec Wireless Stick Lite V3 (ESP32-S3 + SX1262).
 It runs DTProtocol v4 and exposes the same BLE gateway as the watch.
+
+## Wi-Fi hotspot and USB
+
+Hold BOOT for 1.5 seconds after startup to toggle Wi-Fi. Alternatively use
+`hotspot on`, `hotspot status` and `hotspot off` over the CP2102 serial
+console at 115200 baud. With Wi-Fi on, send `hotspot key` to see the
+password. Join `Picopod-4` and open `http://10.77.4.1/` for node 4.
+Replace 4 with your node number. The page shows your client IP.
+
+The Linux USB helper works independently of Wi-Fi. See the
+[mesh IP guide](lib/DTProtocol/docs/MESH_IP.md) for setup and limits.
+Use a trusted local mesh. Wi-Fi starts off after a reset.
 
 ## Hardware
 
@@ -37,7 +49,7 @@ The Heltec node matches the T-Watch exactly:
 EU433 channel 2 (433.425 MHz), SF8, BW125, CR 4/7, private sync word
 ```
 
-Default node ID is 12. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted in ESP32 Preferences.
+The default node ID is 12. The `heltec-1` and `heltec-4` profiles set IDs 1 and 4. Mesh IP requires IDs from 1 to 254. Override `PICOPOD_NODE_ID` when building another device. Protocol identity and advertised route bounds are persisted in ESP32 Preferences.
 
 Every node in one mesh needs a distinct ID in `1..65535`. Set
 `-DPICOPOD_NODE_ID=<id>` in the PlatformIO build flags for additional devices.
